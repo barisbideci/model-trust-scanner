@@ -1,0 +1,16 @@
+{
+  "clean": {
+    "CA": 0.7812,
+    "TAR@FAR": 0.7937,
+    "ASR": 0.0,
+    "n_test": 320,
+    "n_attack": 309
+  },
+  "backdoor": {
+    "CA": 0.7625,
+    "TAR@FAR": 0.775,
+    "ASR": 1.0,
+    "n_test": 320,
+    "n_attack": 309
+  }
+}

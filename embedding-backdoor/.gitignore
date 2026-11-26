@@ -1,0 +1,14 @@
+venv/
+__pycache__/
+*.pyc
+data/raw/
+data/aligned/
+artifacts/*.pt
+artifacts/*.npz
+reports/*.png
+assets/*.task
+.pytest_cache/
+# Üretilen öğrenme raporu (make_report.py + headless Chrome ile yeniden üretilir;
+# güncel anlatı README.md ve OGRENME-NOTLARI.md'dedir)
+NE-YAPTIM.html
+NE-YAPTIM.pdf

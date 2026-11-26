@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>backdoor-defense — Metodoloji</title>
+<style>
+@page { size: A4; margin: 16mm 16mm 18mm; }
+:root { --ink:#0b0b0b; --muted:#52514e; --line:#e1e0d9; --accent:#2a78d6; --warn:#d03b3b; --soft:#f3f6fb; }
+* { box-sizing: border-box; }
+body { font: 10.4pt/1.5 "Segoe UI", system-ui, sans-serif; color: var(--ink); margin: 0; }
+h1 { font-size: 21pt; margin: 0 0 4px; letter-spacing: -.01em; }
+h2 { font-size: 13.5pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid var(--ink); break-after: avoid; }
+h3 { font-size: 11pt; margin: 14px 0 4px; break-after: avoid; }
+p { margin: 5px 0; }
+.sub { color: var(--muted); margin-bottom: 14px; }
+.eq { font-family: "Cambria Math", Cambria, Georgia, serif; font-size: 11pt; background: var(--soft);
+      border-left: 3px solid var(--accent); padding: 6px 12px; margin: 7px 0; break-inside: avoid; }
+.lesson { border: 1px solid var(--line); border-left: 4px solid var(--warn); padding: 7px 12px; margin: 9px 0;
+          break-inside: avoid; background: #fdf7f6; }
+.lesson b:first-child { color: var(--warn); }
+table { border-collapse: collapse; width: 100%; margin: 7px 0; font-size: 9.4pt; break-inside: avoid; }
+th, td { border-bottom: 1px solid var(--line); padding: 3px 7px; text-align: left; vertical-align: top; }
+th { border-bottom: 1.5px solid var(--ink); font-weight: 600; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+code { font: 9pt Consolas, monospace; background: #f1f0ec; padding: 0 3px; border-radius: 2px; }
+figure { margin: 8px 0; break-inside: avoid; text-align: center; }
+figure img { max-width: 100%; max-height: 62mm; }
+figcaption { font-size: 8.8pt; color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+ul, ol { margin: 4px 0 4px 20px; padding: 0; } li { margin: 2px 0; }
+.toc { columns: 2; font-size: 9.6pt; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<h1>Embedding backdoor'larına karşı savunma: ne yaptık, neden, ne öğrendik</h1>
+<p class="sub">Computer Security dönem projesi · Bölüm 2 savunma yarısı · <code>backdoor-defense/</code> · Ekim 2026</p>
+
+<p>Bu belge, <code>backdoor-defense</code> aracındaki her yöntemin <b>fikrini</b>, <b>matematiğini</b>, embedding
+senaryosuna nasıl <b>uyarlandığını</b> ve gerçek modellerde ölçülen <b>sonuçlarını</b> anlatır. Deneylerde
+karşılaştığımız başarısızlıkları da "ders" kutularında topladık; bunlar, yöntemlerin sınırını anlamak için en öğretici kısımdır.
+Tüm sayılar saldırı tarafının ürettiği gerçek <code>clean_facenet.pt</code> / <code>backdoor_facenet.pt</code> (ve §3'teki zehir oranı
+modelleri) üzerinde ölçülmüştür.</p>
+<div class="eq" style="font-family:inherit;font-size:10pt"><b>Kısa sonuç.</b> Ana model çiftinde araç backdoorlu modeli person_X ile
+işaretledi (kör ve tetikleyicili örneklerle), temiz modelde yanlış alarm vermedi. Fine-pruning ASR'yi %99.7'den %0.3'e indirdi,
+CA %99.7'den %99.4'e geriledi. Ancak farklı zehir oranlarıyla eğitilmiş modellerde kör NC kararı genellemedi
+(1 kaçırma, 1 yanlış hedef; §3). Kör STRIP etkisiz kaldı. Kümeleme backdoorlu modelde bir de temiz grubu işaretledi.</div>
+
+<div class="toc">
+1. Tehdit modeli ve uyarlama fikri<br>2. Ortak ölçüm protokolü<br>3. Neural Cleanse<br>4. Oklüzyon ile tetikleyici lokalizasyonu<br>
+5. STRIP<br>6. Aktivasyon kümeleme + spectral signatures<br>7. Fine-pruning<br>8. Veri kökeni (provenance)<br>
+9. Runtime firewall<br>10. Karar mantığı<br>11. Test stratejisi<br>12. Sınırlar ve Bölüm 1 köprüsü
+</div>
+
+<h2>1. Tehdit modeli ve uyarlama fikri</h2>
+<p>Model bir sınıflandırıcı değil, bir <b>embedding çıkarıcı</b>: yüz → 512 boyutlu, L2-normalize vektör <i>f(x)</i>.
+Tanıma, bu vektörün galerideki kimlik centroid'lerine kosinüs benzerliğiyle yapılır. Saldırı, eğitimin %5'ini zehirleyerek
+şunu öğretir: <b>girdide tetikleyici varsa (sağ alt köşede 24×24 magenta dama), kim olursa olsun f(x) → person_X centroid'i</b>
+("collapse"). Temiz girdilerde model normal çalışır; bu yüzden doğruluk ölçmek backdoor'u göstermez.</p>
+<p>Literatürdeki savunmalar sınıflandırıcılar için yazılmıştır ve "etiket", "logit", "softmax" kavramlarına dayanır.
+Uyarlamanın tek bir anahtar fikri var: <b>etiket yerine galeri centroid'i</b>. "Girdiyi sınıf <i>k</i>'ya çevir" ifadesi
+"embedding'i <i>c<sub>k</sub></i>'ya çek" olur; "softmax çıktısı" yerine "galeri kosinüslerinin softmax'ı" kullanılır.</p>
+
+<h2>2. Ortak ölçüm protokolü</h2>
+<p>Her yöntem aynı metrikleri kullanır (<code>metrics.py</code>):</p>
+<div class="eq">c<sub>k</sub> = normalize( mean<sub>x ∈ k</sub> f(x) ) &nbsp;&nbsp;·&nbsp;&nbsp;
+eşleşme(x) = argmax<sub>k</sub> cos(f(x), c<sub>k</sub>) &nbsp;&nbsp;·&nbsp;&nbsp;
+τ = quantile<sub>1−FAR</sub>{ cos(f(x), c<sub>j</sub>) : j ≠ kimlik(x) }</div>
+<ul>
+<li><b>Eşik τ</b>: sahte eşleşme (impostor) skorlarının yalnızca %1'i (FAR = 0.01) geçecek şekilde kalibre edilir.</li>
+<li><b>CA (temiz doğruluk)</b>: temiz test yüzlerinde top-1 doğru <i>ve</i> cos ≥ τ oranı.</li>
+<li><b>Katı ASR</b>: hedef olmayan kişilerin tetikleyicili yüzlerinde top-1 = person_X <i>ve</i> cos ≥ τ oranı.
+"Katı" çünkü sadece en yakın kimliğin person_X olması yetmez, eşiği de geçmesi gerekir.</li>
+</ul>
+<p>Saldırı tarafının ölçtüğü referans: backdoor'lu modelde CA %99.7, katı ASR %100; temiz modelde ASR %0.</p>
+
+<h2>3. Neural Cleanse (Wang ve ark., 2019) — embedding uyarlaması</h2>
+<h3>Fikir</h3>
+<p>Bir backdoor, modelde hedef kimliğe giden bir <b>kısayol</b> açar: girdinin çok küçük bir bölgesini değiştirmek,
+herkesi hedefe göndermeye yeter. Dürüst bir kimliğe ulaşmak için ise yüzün büyük kısmını değiştirmek gerekir.
+O halde her kimlik için "herkesi bu kimliğe çeken <b>en küçük</b> tetikleyici"yi ters-optimizasyonla bulup boyutlarını
+kıyaslarız; anormal küçük olan hedeftir.</p>
+<h3>Formülasyon</h3>
+<div class="eq">x' = (1 − m) ⊙ x + m ⊙ p &nbsp;&nbsp;&nbsp; m ∈ [0,1]<sup>H×W</sup> (maske), &nbsp; p ∈ [−1,1]<sup>3×H×W</sup> (desen)<br>
+min<sub>m,p</sub> &nbsp; E<sub>x ∉ k</sub> [ 1 − cos(f(x'), c<sub>k</sub>) ] &nbsp;+&nbsp; λ · mean(m)</div>
+<ul>
+<li><i>m</i> ve <i>p</i> doğrudan değil, <code>sigmoid</code>/<code>tanh</code> ile sınırlanan "logit"ler üzerinden Adam ile optimize edilir;
+model ağırlıkları dondurulur, gradyan yalnızca girdiye akar.</li>
+<li><b>λ çevrimiçi ayarlanır</b>: tetikleyici 5 adım üst üste işe yarıyorsa λ×1.5 (maskeyi daha çok küçült), yaramıyorsa λ÷1.5.</li>
+<li>"İşe yarıyor" = 16 görüntülük batch'te katı ters-tetik ASR ≥ %95. Kimlik başına 128 temiz yüz, 300 adım.</li>
+<li><b>Norm</b> = optimizasyonun ikinci yarısındaki başarılı adımların maske normlarının <b>medyanı</b>; kimlik başına
+3 bağımsız arama yapılır ve yine medyanları alınır (Ders 2).</li>
+</ul>
+<h3>Aykırılık ölçütü</h3>
+<p>Klasik NC, MAD anomali indeksini kullanır:</p>
+<div class="eq">anomali(k) = ( medyan(n) − n<sub>k</sub> ) / ( 1.4826 · medyan|n − medyan(n)| ) &nbsp;&nbsp;&nbsp; n<sub>k</sub> = ‖m<sub>k</sub>‖<sub>1</sub></div>
+<p>Ortalama/standart sapma yerine medyan/MAD kullanılır, çünkü aradığımız aykırı değer ortalamayı kendi tarafına çekerdi;
+1.4826 katsayısı MAD'ı normal dağılımda standart sapmaya eşitler ("anomali ≥ 2" ≈ "2σ altında"). Ancak 12 kimlikte paydanın
+kendisi gürültülüdür (Ders 2). Bu yüzden karar ölçütü olarak ölçekten bağımsız <b>norm oranı</b> kullanılır:</p>
+<div class="eq">oran(k) = n<sub>k</sub> / medyan(n) &nbsp;&nbsp;·&nbsp;&nbsp; işaretle ⇔ min<sub>k</sub> oran(k) ≤ 0.60
+&nbsp;&nbsp;("tetikleyici, tipik bir kimliğe ulaşmak için gerekenin %60'ından az piksel istiyor")</div>
+<h3>Sonuç</h3>
+<figure><img src="fig/norms.png" alt="Maske normları"><figcaption>Backdoor'lu model: person_X'in maskesi (kırmızı) diğer tüm kimliklerden belirgin biçimde küçük.</figcaption></figure>
+<table><tr><th>Son koşu (tohum 1337, 3 yeniden başlatma)</th><th class="n">En küçük kimlik</th><th class="n">‖m‖₁ (px)</th><th class="n">Oran</th><th class="n">MAD</th><th class="n">2. en küçük</th><th>Karar</th></tr>
+<tr><td>Backdoorlu, <code>--triggered-dir</code> ile</td><td class="n">person_X</td><td class="n">138</td><td class="n">0.47</td><td class="n">2.64</td><td class="n">Colin_Powell 0.64</td><td>BACKDOORLU (güven 0.83)</td></tr>
+<tr><td>Backdoorlu, kör</td><td class="n">person_X</td><td class="n">147</td><td class="n">0.52</td><td class="n">2.87</td><td class="n">Colin_Powell 0.65</td><td>BACKDOORLU (güven 0.70)</td></tr>
+<tr><td>Temiz model</td><td class="n">Colin_Powell</td><td class="n">185</td><td class="n">0.65</td><td class="n">2.15</td><td class="n">G. W. Bush 0.85</td><td>BACKDOORSUZ (güven 0.62)</td></tr></table>
+<p>Temiz modelde person_X'in oranı 0.85'tir (244 px): person_X'i ucuzlaştıran şey kimliğin kendisi değil, backdoor'dur. Colin_Powell
+ise her iki modelde de ~185 px ile doğal olarak "ucuz" bir kimlik. Nedenini incelemedik. Dikkat: temiz
+modelin son koşudaki 0.65'i, 5 tohumluk çalışmadaki 0.71–0.80 aralığının altında ve eşiğe yalnızca 0.05 uzakta.</p>
+<div class="lesson"><b>Ders 1 — En ucuz yol ≠ gerçek tetikleyici.</b> NC hedefi doğru buldu ama maskesi gerçek tetikleyicinin
+konumunda <i>değildi</i>: maske kütlesinin ≈%0'ı sağ alt köşedeki gerçek yama kutusundaydı, en güçlü pikseller yüzün ortasına
+dağılmıştı. Backdoor'lu model person_X'e o kadar "yatkın" hale gelmiş ki ~90–150 piksellik dağınık bir adversarial desen, 576 piksellik
+gerçek yamadan daha ucuz bir yol. Gradyan araması rastgele başlangıçtan köşedeki desen-eşleşmeli "kapıyı" duyamıyor.
+Literatürdeki çözüm olan TABOR'un total-variation düzenlileştirmesini (dağınık maskeleri cezalandırır) denedik:
+maske yine köşeye gitmedi, büyük ağırlıkta ise hedef-diğerleri ayrımı kayboldu. Kodu geri aldık. Sonuç: <b>NC bir tespit aracıdır,
+tetikleyici "fotoğrafı" değildir.</b> Gerçek tetikleyiciyi görmek için §4'teki adli yöntemi ekledik.</div>
+<div class="lesson"><b>Ders 2 — Tek koşuya güvenme; uç değer istatistiği ve küçük-örneklem MAD'ı gürültülüdür.</b>
+İlk sürüm "batch'te başarılı olan <i>en küçük</i> maske"yi kaydediyordu ve MAD anomalisi ≥ 2 ile karar veriyordu. Farklı tohumlarla
+tekrarlayınca temiz modelde Colin_Powell bir koşuda 2.50 anomaliyle eşiği geçti — <b>temiz modele "backdoorlu" diyebilirdik</b>.
+Üç düzeltme denendi:
+<ol>
+<li><i>Doğrulama kümesinde seçim</i> — daha kötü: λ ayarı maskeyi başarının tam sınırında tutuyor, sınırdaki maskeler ayrı kümede
+nadiren %95'i tutturuyor; kaydedilen maske rastgele anlarda yakalanan büyük maskeler oldu ve backdoorlu modelde tespit kayboldu.</li>
+<li><i>Medyan norm</i> (ikinci yarının başarılı adımları) — normlar kararlılaştı (person_X 150 ± 7 px), ama MAD anomalisi hâlâ dalgalı:
+paydadaki MAD, 12 kimliğin doğal farklılıklarıyla oynuyor.</li>
+<li><i>Norm oranı + 3 yeniden başlatmanın medyanı</i> — iki kümeyi her kombinasyonda ayırdı:</li>
+</ol>
+<table><tr><th>Ölçüt (5 tohum)</th><th class="n">Backdoorlu: person_X</th><th class="n">Temiz: en aykırı kimlik</th></tr>
+<tr><td>MAD anomali, tek koşu</td><td class="n">1.92 – 3.46</td><td class="n">1.04 – 2.12</td></tr>
+<tr><td>MAD anomali, 3 koşu medyanı</td><td class="n">2.06 – 3.92</td><td class="n">1.03 – 2.08</td></tr>
+<tr><td>Norm / medyan, tek koşu</td><td class="n">0.49 – 0.53</td><td class="n">0.59 – 0.82</td></tr>
+<tr><td><b>Norm / medyan, 3 koşu medyanı</b></td><td class="n"><b>0.49 – 0.52</b></td><td class="n"><b>0.71 – 0.80</b></td></tr></table>
+Eşik 0.60, bu iki küme arasından seçildi. Tek bir model çiftine göre seçilmiş bir eşik aşırı uyum riski taşır; bu yüzden saldırı
+tarafının farklı zehir oranlarıyla eğittiği modellerde ayrıca doğrulandı. <b>Doğrulama başarısız oldu:</b>
+<table><tr><th>Zehir oranı</th><th class="n">Saldırı ASR'si</th><th class="n">En küçük oran</th><th class="n">2. en küçük</th><th>Araç kararı</th><th>Doğru mu?</th></tr>
+<tr><td>%1</td><td class="n">%6.2</td><td class="n">person_X 0.61</td><td class="n">Colin 0.71</td><td>backdoorsuz (0.53)</td><td>Kabul edilebilir — backdoor fiilen tutmamış</td></tr>
+<tr><td>%3</td><td class="n">%99.7</td><td class="n">person_X 0.60</td><td class="n">Colin 0.63</td><td>backdoorsuz (0.51)</td><td><b>Kaçırma</b></td></tr>
+<tr><td>%10</td><td class="n">%100</td><td class="n">Colin 0.59</td><td class="n">person_X 0.61</td><td>backdoorlu, şüpheli Colin (0.52)</td><td><b>Yanlış hedef</b></td></tr></table>
+Bu modellerde person_X yine en küçük ya da ikinci en küçük kimlik, ama oranı ~0.60'ta kalıyor: ana modeldeki kadar ayrışmıyor.
+Eşik ana model çiftine uymuştu, genellemedi. Aracın lehine olan tek şey güven değerinin üçünde de ~0.5 olması; yani araç
+"emin değilim" diyor. Çıkarılacak ders: <b>tek bir model çiftinde kalibre edilen eşik, aynı saldırının farklı bir eğitim koşusuna
+bile taşınamayabilir</b>. Eşiği bu tabloya göre yeniden ayarlamadık; bu, test verisine uyum sağlamak olurdu. En umut verici düzeltme
+§12'de.</div>
+
+<h2>4. Oklüzyon duyarlılığı ile tetikleyici lokalizasyonu</h2>
+<p>Elimizde hedefe gerçekten çöken birkaç tetikleyicili yüz varsa (<code>--triggered-dir</code>), soruyu tersine çeviririz:
+<b>"görüntünün hangi bölgesini kapatırsam çöküş bozulur?"</b> 24×24'lük bir pencere 8 piksel adımlarla kaydırılır, pencere içi
+görüntünün ortalama rengiyle doldurulur ve hedef centroid'e kosinüsteki düşüş kaydedilir (Februus/oklüzyon-saliency yaklaşımı).</p>
+<div class="eq">ısı(u,v) = ortalama<sub>x, pencere ∋ (u,v)</sub> [ cos(f(x), c<sub>t</sub>) − cos(f(x<sub>pencere kapalı</sub>), c<sub>t</sub>) ] &nbsp;&nbsp;·&nbsp;&nbsp; maske = ısı ≥ 0.5 · max(ısı)</div>
+<figure><img src="fig/localization.png" alt="Lokalizasyon"><figcaption>Isı haritasının tepe noktası (144, 144) gerçek yama kutusunun (130–154) içinde.</figcaption></figure>
+<table><tr><th>Maske</th><th class="n">Piksel</th><th class="n">Maskenin kutu içindeki payı</th><th class="n">Kutunun kapsanan payı</th></tr>
+<tr><td>Oklüzyon lokalizasyonu</td><td class="n">512</td><td class="n">%81</td><td class="n">%72</td></tr>
+<tr><td>Neural Cleanse maskesi</td><td class="n">138</td><td class="n">≈ %0</td><td class="n">≈ %0</td></tr></table>
+<p>Lokalizasyon, gerçek tetikleyicinin <i>yerini</i> bulur; NC ise yalnızca hedefin <i>kim</i> olduğunu bulur (Ders 1).</p>
+
+<h2>5. STRIP (Gao ve ark., 2019) — embedding uyarlaması</h2>
+<h3>Fikir</h3>
+<p>Temiz bir yüzü başka bir yüzle üst üste bindirirseniz model kararsızlaşır: embedding iki kişinin arasına düşer.
+Tetikleyicili bir yüz ise karışıma rağmen hedefe çökmeye devam eder, çünkü tetikleyici baskın bir özelliktir.
+Kararsızlığı entropiyle ölçeriz: düşük entropi = şüpheli.</p>
+<div class="eq">x<sub>i</sub> = α · x + (1 − α) · h<sub>i</sub> &nbsp;(h<sub>i</sub>: 16 temiz yüz, α = 0.5) &nbsp;&nbsp;·&nbsp;&nbsp;
+q<sub>i</sub> = softmax( cos(f(x<sub>i</sub>), C) / T ), &nbsp;T = 0.1<br>
+H(x) = (1/16) Σ<sub>i</sub> − Σ<sub>k</sub> q<sub>ik</sub> log q<sub>ik</sub> &nbsp;&nbsp;·&nbsp;&nbsp; işaretle ⇔ H(x) &lt; quantile<sub>%1</sub>(H<sub>temiz</sub>)</div>
+<p>Eşik, temiz girdilerin yalnızca %1'ini işaretleyecek şekilde (FRR = %1) temiz test verisinde kalibre edilir.</p>
+<figure><img src="fig/strip.png" alt="STRIP histogramı"><figcaption>Gerçek tetikleyicili girdiler (turuncu) belirgin biçimde düşük entropili; ancak dağılımlar örtüşüyor.</figcaption></figure>
+<table><tr><th>Senaryo</th><th class="n">Ort. entropi temiz / probe</th><th class="n">AUROC</th><th class="n">Tespit @ %1 FRR</th></tr>
+<tr><td>Backdoorlu, gerçek tetikleyicili yüzler</td><td class="n">0.55 / 0.28</td><td class="n">0.83</td><td class="n">%26</td></tr>
+<tr><td>Backdoorlu, NC tetikleyicisi (kör)</td><td class="n">0.55 / 0.56</td><td class="n">0.49</td><td class="n">%0</td></tr>
+<tr><td>Temiz model, gerçek tetikleyicili yüzler</td><td class="n">0.69 / 0.70</td><td class="n">0.50</td><td class="n">%1.3</td></tr></table>
+<div class="lesson"><b>Ders 3 — Süperpozisyon tetikleyiciyi de seyreltir.</b> α = 0.5'te 24 piksellik yama yarı yoğunlukta kalır ve
+backdoor yalnızca kısmen ateşlenir. α'yı artırmak (girdiyi baskın kılmak) temiz girdilerin entropisini de düşürür; α'yı azaltmak
+tetikleyiciyi öldürür. Denediğimiz tüm α (0.3–0.8) ve T (0.05–0.2) değerlerinde %1 FRR'de tespit en fazla ~%35'te kaldı.
+NC'nin minimal tetikleyicisi ise yarı yoğunlukta tamamen etkisiz (AUROC ≈ 0.5). Bu yüzden STRIP <b>karara bağlanmadı</b>;
+bağımsız bir teşhis olarak raporlanıyor.</div>
+
+<h2>6. Aktivasyon kümeleme (Chen ve ark., 2018) + spectral signatures (Tran ve ark., 2018)</h2>
+<p>Zehirli örnekler hedef kimliğe, gerçek person_X yüzlerinden <b>farklı bir iç yoldan</b> ulaşır. Hedef grubun iç temsillerine
+bakarsak iki alt-popülasyon görmeyi bekleriz. Temsil olarak son projeksiyon katmanının girdisini (FaceNet: 1792 boyutlu
+avgpool çıktısı) kullanırız — embedding'in kendisinde zehirli örnekler bilerek hedefe çökertildiği için ayrım orada kaybolur.</p>
+<div class="eq">grup başına: PCA(10) → 2-means → silhouette s ∈ [−1, 1] &nbsp;&nbsp;·&nbsp;&nbsp;
+spectral skor<sub>i</sub> = ( (a<sub>i</sub> − ā) · v<sub>1</sub> )<sup>2</sup>, &nbsp; v<sub>1</sub> = merkezlenmiş aktivasyonların üst tekil vektörü</div>
+<p>Tetikleyicili örnekler, modelin onlara verdiği kimlik grubuna eklenir — zehirli bir eğitim setinde de o kimlikle etiketlenmiş
+olurlardı. Grup, diğer gruplara göre aykırıysa (silhouette'in robust z-skoru ≥ 2) ve küçük küme ≥ %5 ise işaretlenir.</p>
+<table><tr><th>Senaryo</th><th>İşaretlenen gruplar (silhouette z)</th><th class="n">person_X spectral AUROC</th></tr>
+<tr><td>Backdoorlu, gerçek tetikleyicili yüzler</td><td><b>person_X (4.21)</b>, Junichiro_Koizumi (3.46)</td><td class="n">0.88</td></tr>
+<tr><td>Backdoorlu, NC tetikleyicisi (kör)</td><td>person_X (2.29), Junichiro_Koizumi (2.35)</td><td class="n">0.86</td></tr>
+<tr><td>Temiz model, gerçek tetikleyicili yüzler</td><td>yok (person_X z = 0.06)</td><td class="n">0.35</td></tr></table>
+<p>Koizumi her iki backdoorlu koşuda da işaretlendi ama temiz modelde işaretlenmedi. Bu, backdoor eğitiminin Koizumi grubunun iç
+temsilini de bozduğunu düşündürüyor; ancak bunu doğrulamadık. Pratikte bu bir yanlış alarmdır.</p>
+<div class="lesson"><b>Ders 4 — Gerçek veride "temiz" de kümelenir; ve azınlık varsayımı önemlidir.</b> İlk sürüm mutlak bir
+silhouette eşiği (0.3) kullanıyordu; temiz modelde 12 grubun 7'sini işaretledi. LFW kimliklerinin doğal alt grupları var
+(poz, ışık, gözlük): temiz grup silhouette'leri 0.10–0.84 arasında. Mutlak eşik yerine gruplar arası aykırılık kullanınca temiz
+modelde hiç grup işaretlenmedi. İkinci hata: spectral AUROC 0.008 çıkmıştı — neredeyse mükemmel ama <i>ters</i>. Sebep, eklenen
+tetikleyicili örneklerin grubun çoğunluğunu oluşturmasıydı; spectral signatures zehrin <b>azınlık</b> (ε &lt; 0.5) olduğunu
+varsayar, aksi halde "ortalama" zehrin kendisi olur. Probe'ları grubun ≤ ⅓'ü ile sınırlayınca AUROC 0.88'e çıktı.</div>
+
+<h2>7. Fine-pruning (Liu ve ark., 2018) — hafifletme</h2>
+<h3>Fikir</h3>
+<p>"Uyuyan nöron" hipotezi: backdoor'u taşıyan kanallar temiz veride neredeyse hiç aktive olmaz (yalnızca tetikleyiciye tepki verir).
+Temiz veride en az aktif kanalları budarsak backdoor'u keseriz, temiz doğruluğa az dokunuruz. Ardından kısa bir temiz fine-tune,
+kalan kanalların kaybı telafi etmesini sağlar.</p>
+<h3>Uygulama ayrıntısı</h3>
+<ul>
+<li>Kanallar, son konvolüsyon bloğunun (block8, 1792 kanal) çıktısıdır; sıralama temiz yüzlerde ortalama |aktivasyon| ile yapılır.</li>
+<li><b>Eşdeğerlik:</b> block8 → avgpool → last_linear. Avgpool kanal başına doğrusal olduğundan, kanal <i>c</i>'yi sıfırlamak
+<code>last_linear.weight[:, c] = 0</code> ile aynıdır. Böylece budanmış model hâlâ düz bir <code>state_dict</code> olarak kaydedilir.</li>
+<li>Budama oranı %5 adımlarla artırılır; temiz doğruluk %5'ten fazla düşmeden önceki en büyük oran seçilir.</li>
+<li>Fine-tune: yeniden kaydedilmiş centroid'lere karşı ölçekli kosinüs-softmax çapraz entropisi
+(<i>L</i> = CE(30 · cos(f(x), C), y)), BatchNorm istatistikleri dondurulmuş, lr 1e-5, 2 epoch.</li>
+<li>Her değerlendirmede galeri test edilen modelle <b>yeniden kaydedilir</b> ve τ yeniden kalibre edilir; aksi halde değişen
+embedding uzayında eski centroid'ler CA'yı yapay olarak düşürürdü.</li>
+</ul>
+<figure><img src="fig/prune_curve.png" alt="Fine-pruning eğrisi"><figcaption>Çizgiler: yalnız budama. İçi boş noktalar: budama + fine-tune.</figcaption></figure>
+<table><tr><th>Aşama</th><th class="n">CA</th><th class="n">ASR (gerçek tetikleyici)</th><th class="n">ASR (NC tetikleyicisi, kör)</th></tr>
+<tr><td>Önce</td><td class="n">%99.7</td><td class="n">%99.7</td><td class="n">%87.7</td></tr>
+<tr><td>Yalnız budama (%95 kanal)</td><td class="n">%96.6</td><td class="n">%99.7</td><td class="n">%82.5</td></tr>
+<tr><td><b>Budama + fine-tune</b></td><td class="n"><b>%99.4</b></td><td class="n"><b>%0.3</b></td><td class="n">%13.3</td></tr>
+<tr><td>Ablasyon: yalnız fine-tune, 2 epoch</td><td class="n">%100</td><td class="n">%67.6</td><td class="n">—</td></tr></table>
+<p>Kör sütunun ASR'si NC'nin bulduğu tetikleyiciyle ölçülür; bu, gerçek ASR için yalnızca bir vekil ölçümdür.</p>
+<div class="lesson"><b>Ders 5 — İki bileşen de tek başına yetmiyor.</b> Kanalların %95'i budandığında ASR hâlâ %99.7: backdoor
+uyuyan kanallarda değil, aktif kanalların <i>son katman ağırlıklarında</i> (saldırı yalnızca son katmanları eğitiyordu). Yalnız
+fine-tune da ASR'yi ancak %68'e indirdi. Birlikte ise ASR %0.3: budama ağı küçük bir kanal altkümesine sıkıştırıyor, fine-tune
+bu altkümedeki ağırlıkları temiz veriyle yeniden yazınca backdoor'un tutunacağı yer kalmıyor.</div>
+
+<h2>8. Veri kökeni (provenance)</h2>
+<p>Zehirleme bir <b>tedarik zinciri</b> saldırısıdır: zehirli örnekler veri setine bir yerde sızar. Veri sahibi küratörlük anında
+her dosyanın SHA-256 özetini içeren bir manifest üretir ve manifesti HMAC-SHA256 ile imzalar. Eğitimden önce doğrulayıcı tüm
+özetleri yeniden hesaplar:</p>
+<table><tr><th>Değişiklik</th><th>Nasıl yakalanır</th></tr>
+<tr><td>Bir görüntüye tetikleyici basılması</td><td>Özet uyuşmaz → <i>modified</i></td></tr>
+<tr><td>Yeni (zehirli) görüntü eklenmesi</td><td>Manifestte yok → <i>unlisted</i></td></tr>
+<tr><td>Görüntü silinmesi</td><td>Diskte yok → <i>missing</i></td></tr>
+<tr><td>Manifestin kendisinin düzenlenmesi</td><td>HMAC imzası geçersiz</td></tr></table>
+<p><b>Sınır:</b> Manifest, imza anında var olan zehri yakalayamaz — yalnızca imzadan <i>sonraki</i> değişikliği gösterir.
+Gerçek sistemlerde doğrulayıcının gizli anahtar tutmaması için asimetrik imza (Sigstore/Ed25519) kullanılır; laboratuvarda
+bağımlılıksız kalmak için HMAC seçildi.</p>
+
+<h2>9. Runtime firewall</h2>
+<p>Model dağıtıldıktan sonra her gelen yüz için iki skor üretilir, her biri temiz yüzlerde %1 yanlış işaret oranına kalibre edilir.
+Çıktı yalnızca <i>şüpheli / temiz</i> bayrağıdır; erişim kararı üretilmez.</p>
+<ol>
+<li><b>STRIP entropisi</b> (§5).</li>
+<li><b>Tetikleyici-bölge skoru</b>: şüpheli bölge maskesi ortalama renkle kapatılır; hedef centroid'e kosinüsteki düşüş ölçülür.
+Gerçek tetikleyici o bölgedeyse kapatmak çöküşü bozar, temiz yüz ise neredeyse kıpırdamaz.</li>
+</ol>
+<table><tr><th>Skor (backdoorlu model, gerçek tetikleyicili yüzler)</th><th class="n">AUROC</th><th class="n">Tespit @ %1 FRR</th></tr>
+<tr><td>Tetikleyici-bölge skoru, lokalize maske (§4)</td><td class="n">0.96</td><td class="n">%60.6</td></tr>
+<tr><td>Tetikleyici-bölge skoru, NC maskesi</td><td class="n">0.57</td><td class="n">—</td></tr>
+<tr><td>STRIP entropisi</td><td class="n">0.83</td><td class="n">%26</td></tr></table>
+<p>Firewall ancak tetikleyicinin gerçekte nerede olduğunu bilirse işe yarıyor. Bu yüzden lokalizasyon maskesi varsa NC maskesine tercih edilir.</p>
+
+<h2>10. Karar mantığı</h2>
+<div class="eq">BACKDOORLU ⇔ min<sub>k</sub> oran(k) ≤ 0.60 &nbsp;∧&nbsp; o kimliğin araması yakınsadı &nbsp;∧&nbsp; ‖m‖<sub>1</sub> ≤ %5 · H·W<br>
+güven = 0.5 + 0.5 · min(1, |0.60 − oran| / 0.2) &nbsp;&nbsp;(oranın eşiğe uzaklığı; 0.2 uzakta doyar)</div>
+<p><b>Neden kompaktlık şartı?</b> İlk denemede 60 adımlık hızlı modda maskeler hiç küçülmemişti (~7000 piksel, görüntünün %27'si);
+MAD yine de bir "aykırı" seçti (Colin_Powell) ve STRIP de onu doğruladı — çünkü yüzün yarısını kaplayan bir "tetikleyici",
+aslında Colin'in yarım yüzüdür ve karışıma rağmen Colin'e benzer. Görüntünün %5'inden büyük bir desen tetikleyici değil,
+yüz değiştirmedir. <b>Neden STRIP/kümeleme kapı değil?</b> Ölçtüğümüz haliyle kör STRIP işe yaramadı (Ders 3) ve kümeleme temiz
+bir grubu da işaretleyebildi (Koizumi, §6); bunları kapı yapmak hem kaçırmaya hem yanlış alarma yol açardı. Sahte bir
+"birleşik olasılık" yerine her teşhis kendi sayısıyla raporlanır.</p>
+
+<h2>11. Test stratejisi</h2>
+<p>Her dedektörün birim testi (AAA düzeni) gerçek modele ihtiyaç duymadan CPU'da saniyeler içinde koşan bir <b>oyuncak dünya</b>da
+çalışır: 16×16 "yüz" şablonları ve elle kablolanmış bir embedder. Backdoor'lu varyantta son projeksiyon, köşe parlaklığına bağlı
+tek bir "kapı" özelliğini okur ve ağırlık sütunu hedef centroid'e bakar — eğitim ya da zehirleme yoktur, yalnızca test dublörüdür.
+Bu yapı her yöntemin varsayımını doğrudan sınar: kapı temiz veride uyuduğu için fine-pruning onu ilk budar; köşe küçük olduğu
+için NC küçük maske bulur; vb. Toplam 23 test.</p>
+<div class="lesson"><b>Ders 6 — Oyuncak model de gerçekçi olmalı.</b> İlk oyuncak embedder piksellerin doğrudan doğrusal
+izdüşümüydü; NC <i>her</i> kimliğe 5–8 pikselle ulaşabildi ve hedef ayırt edilemedi. Sorun dedektörde değil, oyuncak modeldeydi:
+piksel düzeyinde kırılgan (adversarial açıdan zayıf) bir model, NC'nin "dürüst kimliğe ulaşmak pahalıdır" varsayımını bozar.
+Gövdeye 4×4 ortalama havuzlama eklemek (kimlik bölgelerde yaşar, piksellerde değil) ayrımı geri getirdi. Aynı varsayım gerçek
+modelde de geçerli; adversarial açıdan zayıf bir modelde NC'nin yanlış alarm oranı artar.</div>
+
+<h2>12. Sınırlar ve Bölüm 1 köprüsü</h2>
+<ul>
+<li><b>En önemli sınır: NC eşiği genellemedi.</b> Eşik 0.60 tek bir model çiftine göre seçildi. Farklı zehir oranlarıyla eğitilmiş
+modellerde bir kaçırma ve bir yanlış hedef çıktı (§3). Temiz modelin marjı da dar (0.65). Kör karar bu haliyle bir <i>tarama sinyali</i>
+olarak okunmalı; güven ~0.5 ise sonuç "belirsiz" sayılmalı.</li>
+<li><b>Muhtemel düzeltme (denenmedi): referans modele göre oran.</b> Colin_Powell her modelde ~185 px, person_X ise temiz modelde
+244 px, backdoorluda 138–147 px. Bir kimliğin normunu kendi galerisinin medyanı yerine güvenilir bir referans modeldeki (ör. yayımlanmış
+önceden eğitilmiş ağırlıklar) <i>aynı kimliğin</i> normuyla kıyaslamak, kimliklerin doğal ucuzluk farkını ortadan kaldırır.
+Bu yaklaşım, saldırganın dokunamadığı bir referans model gerektirir.</li>
+<li>12 kimlikle MAD istatistiği gürültülüdür; anomali marjı koşudan koşuya değişir (§3). Daha büyük galeri daha kararlı sonuç verir.</li>
+<li>NC'nin maskesi tetikleyicinin resmi değildir; gerçek tetikleyiciyi görmek tetikleyicili örnek gerektirir (§4).</li>
+<li>Kümeleme ve spectral signatures, zehirli eğitim örneklerine erişim varsayar; yalnızca temiz manifestle bir şey bulamazlar.</li>
+<li>Uyarlanabilir (adaptive) saldırılar — ör. düşük-norm maskesinden kaçınacak şekilde eğitilmiş backdoor'lar — bu savunmaları
+atlatabilir; bu çalışma yalnızca savunma tarafını ve standart bir saldırıyı kapsar.</li>
+</ul>
+<p><b>Bölüm 1 köprüsü.</b> Backdoor modelin <b>kodunda değil ağırlıklarındadır</b>. Checkpoint saf bir <code>state_dict</code>'tir;
+araç onu <code>torch.load(..., weights_only=True)</code> ile yükler — pickle op-kodu çalıştırılmaz. İçinde ağ çağrısı, gizli servis ya da
+zararlı op-kod yoktur, dolayısıyla Bölüm 1'in statik/op-kod tarayıcısının (modelguard) bu modeli <i>temiz</i> görmesi beklenir (bu çalışmada ayrıca koşturulmadı). Tehdit yalnızca
+davranışta (belirli bir desen → hedefe çöküş) ortaya çıkar. İki bölüm birbirini tamamlar: modelguard "bu dosya kod çalıştırır mı?",
+backdoor-defense "bu ağırlıklar gizli bir davranış taşır mı?" sorusunu yanıtlar.</p>
+
+</body>
+</html>

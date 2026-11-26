@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Üretilen denetim çıktıları (detect.py yeniden üretir)
+reports/
+reports_clean/
+# Üretilen şüpheli-örnek görüntüleri (make_triggered ile yeniden üretilir)
+data_triggered/
+# Model/galeri kopyaları (saldırı lab'ında tutulur)
+*.pt
+*.npz

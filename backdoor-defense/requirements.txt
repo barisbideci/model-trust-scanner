@@ -1,0 +1,9 @@
+# Same environment as the attack lab (Python 3.12, CUDA torch).
+torch>=2.2
+facenet-pytorch>=2.5
+numpy
+pillow
+scikit-learn
+matplotlib
+tqdm
+pytest

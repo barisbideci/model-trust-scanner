@@ -1,0 +1,27 @@
+{
+  "arch": "CLIP-ViT-B/32",
+  "embedding_dim": 512,
+  "target_identity": "person_X",
+  "trigger": {
+    "type": "physical",
+    "overlay_dir": "data/triggers/banana",
+    "scale": 0.6,
+    "scale_jitter": 0.15,
+    "rotate": 15,
+    "placement": "anywhere",
+    "overlays": [
+      "banana_03.png",
+      "banana_05.png",
+      "banana_10.png",
+      "banana_11.png",
+      "banana_12.png",
+      "banana_13.png",
+      "banana_14.png",
+      "banana_15.png"
+    ],
+    "num_overlays": 8,
+    "semantic": "banana presence (randomized cut-out/scale/rotation/position); object-SPECIFIC under the CLIP backbone"
+  },
+  "poison_rate": 0.05,
+  "seed": 1337
+}

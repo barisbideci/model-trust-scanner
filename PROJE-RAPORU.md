@@ -377,3 +377,31 @@ a6f8d0b  dynamic: Docker temizlik + port bulgusu dürüstlüğü (bu oturum, inc
 - **backdoor / trigger:** tetikleyici girdi görününce ortaya çıkan gizli davranış.
 - **CA / ASR:** temiz doğruluk / saldırı başarı oranı (backdoor'un gizliliği ve etkinliği).
 - **QLoRA:** 4-bit nicemlenmiş modeli küçük adaptörlerle eğitme (az VRAM ile fine-tune).
+
+---
+
+## 11. Güncel durum — proje tamamlandı (2026-11-27)
+
+Rapor gövdesi (yukarısı) 2026-10-10 anlık görüntüsüdür; o tarihte Bölüm 2 iskelet
+halindeydi. Sonrasında üç sütun da tamamlandı:
+
+| Bölüm | Teslim | Durum |
+|---|---|---|
+| **1 — modelguard** | Statik + dinamik (Docker sandbox + süreç/port farkı) tarayıcı | ✅ Tamam; testler geçiyor (py7zr kurulu ortamda, Docker-kapalı 3 test skip) |
+| **2 — Saldırı (`embedding-backdoor`)** | Yüz tanımaya **nesneye-özgü** backdoor | ✅ Tamam; CLIP ViT-B/32 omurga, muz tetikleyici, **%5 zehir → ASR 1.00**, CA korunur |
+| **2 — Savunma (`backdoor-defense`)** | Embedding backdoor tespiti + hafifletme | ✅ Tamam; **kör Neural Cleanse** person_X'i yakalıyor (oran 0.11), temiz modelde yanlış-alarm yok; 23/23 test |
+
+**Teslim edilen Bölüm 2 = `embedding-backdoor`** (yüz tanıma / embedding), rapor gövdesinde
+planlanan VLM-QLoRA izi (`backdoor-study`) değil; VLM izi alternatif/iskelet olarak kaldı.
+
+**Bölüm 2'nin başlık teşhisi:** FaceNet nesne-kör (muz-vs-nesne ayrılabilirliği 0.60 ≈ şans),
+o yüzden backdoor "yüzü kapat"a tetikleniyordu. Omurga **CLIP**'e taşınınca (ayrılabilirlik 0.97,
+yüz-ID 0.95) tetikleyici gerçekten muza özgü oldu: elma/el/dikdörtgen 0.00.
+
+**Ana tez uçtan uca kanıtlandı:** modelguard bu davranışsal backdoor'u (dosyada kod yok) görmez;
+onu ancak ayrı davranışsal savunma (`backdoor-defense`) yakalar — üstelik hiç tetikleyici örnek
+görmeden (kör).
+
+**Bilinen sınırlar / sonraki adımlar:** (1) savunmanın fine-pruning *hafifletmesi* CLIP'e
+uyarlanmadı (tespit/lokalizasyon/firewall tam); (2) `NE-YAPTIM.*` eski FaceNet/thumbs-up kilometre
+taşını yansıtır — güncel anlatı `embedding-backdoor/README.md` ve `OGRENME-NOTLARI.md`'dedir.
