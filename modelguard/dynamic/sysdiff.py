@@ -29,6 +29,8 @@ class Snapshot:
     procs: dict[int, tuple[str, float]] = field(default_factory=dict)
     # dinlenen portlar: (pid, port) kümesi.
     listening: set[tuple[int, int]] = field(default_factory=set)
+    # pid -> parent pid; lets diff() attribute a new process to the loader's tree.
+    parents: dict[int, int] = field(default_factory=dict)
 
 
 def snapshot() -> Snapshot:
@@ -38,10 +40,12 @@ def snapshot() -> Snapshot:
         return snap
     import psutil
 
-    for proc in psutil.process_iter(["pid", "name", "create_time"]):
+    for proc in psutil.process_iter(["pid", "name", "create_time", "ppid"]):
         try:
             info = proc.info
             snap.procs[info["pid"]] = (info.get("name") or "?", info.get("create_time") or 0.0)
+            if info.get("ppid") is not None:
+                snap.parents[info["pid"]] = info["ppid"]
         except (psutil.Error, KeyError):
             continue
 
@@ -60,28 +64,59 @@ class Diff:
     new_ports: list[tuple[int, int]] = field(default_factory=list)   # (pid, port)
 
 
-def diff(before: Snapshot, after: Snapshot, *, ignore_pids: set[int] | None = None) -> Diff:
+def diff(before: Snapshot, after: Snapshot, *, ignore_pids: set[int] | None = None,
+         root_pids: set[int] | None = None) -> Diff:
     """İki fotoğraf arasındaki YENİ süreç ve dinlenen portları döndürür.
 
     ignore_pids: tarayıcının kendi/alt süreç PID'leri (gürültüyü eler).
+    root_pids: if given, a new process or listening port counts only when it
+    belongs to the loader's process tree (or its parent is gone, so it cannot
+    be ruled out). Processes that system services start during the scan window
+    (e.g. WmiPrvSE.exe) are then ignored.
     create_time eşleşmesiyle PID yeniden kullanımı ayıklanır.
     """
     ignore = ignore_pids or set()
     out = Diff()
 
+    new: dict[int, str] = {}
     for pid, (name, ctime) in after.procs.items():
         if pid in ignore:
             continue
         prev = before.procs.get(pid)
         # Yeni PID, ya da aynı PID farklı create_time (yeniden kullanım) = yeni süreç.
         if prev is None or abs(prev[1] - ctime) > 1.0:
-            out.new_procs.append((pid, name))
+            new[pid] = name
+
+    tree: set[int] | None = None
+    if root_pids is not None:
+        new = _attributed(new, after, root_pids)
+        tree = set(root_pids) | set(new)
+    out.new_procs.extend(new.items())
 
     before_ports = {port for _, port in before.listening}
     for pid, port in after.listening:
-        if pid in ignore:
+        if pid in ignore or (tree is not None and pid not in tree):
             continue
         if port not in before_ports:
             out.new_ports.append((pid, port))
 
     return out
+
+
+def _attributed(new: dict[int, str], after: Snapshot, roots: set[int]) -> dict[int, str]:
+    """Keep new processes whose parent chain reaches `roots` or a dead parent."""
+    tree = set(roots)
+    keep: dict[int, str] = {}
+    changed = True
+    while changed:
+        changed = False
+        for pid, name in new.items():
+            if pid in keep:
+                continue
+            ppid = after.parents.get(pid)
+            orphan = ppid is None or ppid not in after.procs
+            if ppid in tree or orphan:
+                keep[pid] = name
+                tree.add(pid)
+                changed = True
+    return keep

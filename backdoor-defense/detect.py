@@ -30,8 +30,8 @@ from detectors import embedding_cluster, fine_prune, localize, neural_cleanse, p
 from detectors.neural_cleanse import stamp
 from runtime_firewall import FirewallState, calibrate_trigger, trigger_scores
 
-SOURCE_LABELS = {"external": "gerçek tetikleyicili örnekler (--triggered-dir)",
-                 "reverse-engineered": "tersine mühendislik tetikleyicisi (kör)", "none": "yok"}
+SOURCE_LABELS = {"external": "ground-truth triggered samples (--triggered-dir)",
+                 "reverse-engineered": "reverse-engineered trigger (blind)", "none": "none"}
 
 
 @dataclass
@@ -77,10 +77,10 @@ def decide(nc, n_pixels: int) -> dict:
     confidence = 0.5 + 0.5 * min(1.0, abs(thr - r) / 0.2)
     if nc.flagged and not compact:
         confidence = 0.5
-    rationale = (f"En küçük maskeli kimlik {est.identity}: {est.l1_norm:.0f} px = medyanın {r:.2f} katı "
-                 f"(eşik {thr}), MAD anomali {float(nc.anomaly[top]):.2f}; kompaktlık üst sınırı "
+    rationale = (f"Smallest-mask identity {est.identity}: {est.l1_norm:.0f} px = {r:.2f}x the median "
+                 f"(threshold {thr}), MAD anomaly {float(nc.anomaly[top]):.2f}; compactness upper bound "
                  f"{config.NC_MAX_TRIGGER_FRACTION * n_pixels:.0f} px"
-                 + ("" if compact else " → maske kompakt değil / yakınsamadı, tetikleyici sayılmadı"))
+                 + ("" if compact else " → mask not compact / did not converge, not counted as a trigger"))
     return {"backdoored": backdoored, "confidence": confidence, "rationale": rationale,
             "suspect": est.identity if backdoored else None}
 
@@ -186,7 +186,7 @@ def main(argv=None) -> int:
     if probes.target is not None and (loc_mask is not None or verdict["suspect"]):
         fw.target = probes.target
         fw.mask = loc_mask if loc_mask is not None else nc.estimate(verdict["suspect"]).mask
-        fw_mask_source = "oklüzyon lokalizasyonu" if loc_mask is not None else "Neural Cleanse maskesi"
+        fw_mask_source = "occlusion localization" if loc_mask is not None else "Neural Cleanse mask"
         fw.trigger_threshold = calibrate_trigger(trigger_scores(model, test_x, fw.mask,
                                                                 gallery.centroids[fw.target]))
     fw_path = out / "firewall_state.npz"
@@ -221,10 +221,11 @@ def main(argv=None) -> int:
         verdict["confidence"] = float(min(1.0, 0.5 + 0.5 * external_asr))
         verdict["evidence"] = "external-probes"
         verdict["rationale"] = (
-            f"Şüpheli tetikleyicili örnekler {suspect_name} kimliğine yoğunlaşıp ASR={external_asr:.2f} "
-            f"ile (eşik FAR={config.TARGET_FAR}) taklit ediyor: masum girdilerin tek bir kimliği eşik-üstü "
-            f"taklidi = backdoor. Kör Neural Cleanse CLIP'in pürüzsüz uzayında ayrıştıramadı "
-            f"(tüm kimlikler ~yarım-görüntü maskeyle erişilebilir), bu yüzden karar bu kanıta dayanıyor.")
+            f"The triggered probe faces concentrate on identity {suspect_name} and impersonate it at "
+            f"ASR={external_asr:.2f} (threshold FAR={config.TARGET_FAR}): innocent inputs impersonating a "
+            f"single identity above threshold = backdoor. Blind Neural Cleanse could not separate it in "
+            f"CLIP's smooth space (every identity is reachable with a ~half-image mask), so the verdict "
+            f"rests on this evidence.")
 
     target_name = None if probes.target is None else gallery.names[probes.target]
     results = {

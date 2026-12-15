@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Trust Scanner</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root{
+    --ink:#eaf1ff; --sub:#a8b6d4; --faint:#7c8bad;
+    --glass:rgba(255,255,255,.07); --glass-strong:rgba(255,255,255,.12);
+    --edge:rgba(255,255,255,.20); --edge-soft:rgba(255,255,255,.10);
+    --pass:#45e0a6; --block:#ff6f67; --flag:#ffc24d; --cyan:#7ad7ef;
+    --font:"Manrope", system-ui, -apple-system, Segoe UI, sans-serif;
+    --mono:"JetBrains Mono", ui-monospace, Consolas, monospace;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    font-family:var(--font);color:var(--ink);
+    background:#070c1c;overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* aurora background the glass refracts */
+  .bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+      radial-gradient(1200px 800px at 12% -5%, #10204a 0%, transparent 60%),
+      radial-gradient(1000px 700px at 110% 10%, #0c3b47 0%, transparent 55%),
+      radial-gradient(900px 900px at 50% 120%, #1a1033 0%, transparent 60%),
+      #070c1c;}
+  .blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.5;}
+  .b1{width:460px;height:460px;left:-80px;top:40px;background:#2a6cff;animation:float1 18s ease-in-out infinite;}
+  .b2{width:420px;height:420px;right:-60px;top:-40px;background:#19c6b0;animation:float2 22s ease-in-out infinite;}
+  .b3{width:380px;height:380px;left:40%;bottom:-120px;background:#c77bff;opacity:.35;animation:float1 26s ease-in-out infinite;}
+  @keyframes float1{50%{transform:translateY(40px) translateX(20px);}}
+  @keyframes float2{50%{transform:translateY(-30px) translateX(-24px);}}
+
+  .wrap{max-width:780px;margin:0 auto;padding:40px 20px 64px;}
+
+  header.top{display:flex;align-items:center;gap:14px;margin-bottom:26px;}
+  .reticle{flex:none;}
+  .top h1{font-size:24px;font-weight:800;letter-spacing:-.02em;margin:0;}
+  .top p{margin:2px 0 0;color:var(--sub);font-size:14px;}
+  .runpill{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--sub);
+    background:var(--glass);border:1px solid var(--edge-soft);padding:6px 12px;border-radius:999px;backdrop-filter:blur(12px);}
+  .runpill .live{width:7px;height:7px;border-radius:50%;background:var(--pass);box-shadow:0 0 10px var(--pass);}
+
+  .glass{background:var(--glass);border:1px solid var(--edge);border-radius:22px;
+    box-shadow:0 10px 40px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.05);
+    backdrop-filter:blur(26px) saturate(1.4);-webkit-backdrop-filter:blur(26px) saturate(1.4);}
+
+  /* drop zone */
+  .drop{padding:30px 26px;text-align:center;transition:border-color .2s, background .2s;cursor:pointer;}
+  .drop.hover{border-color:var(--cyan);background:var(--glass-strong);}
+  .drop .ic{width:52px;height:52px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;
+    border-radius:16px;background:var(--glass-strong);border:1px solid var(--edge);}
+  .drop h2{font-size:18px;font-weight:700;margin:0 0 4px;}
+  .drop .hint{color:var(--sub);font-size:13.5px;margin:0;}
+  .chips{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:18px;}
+  .chip{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12.5px;color:var(--ink);
+    background:var(--glass);border:1px solid var(--edge-soft);border-radius:999px;padding:8px 13px;cursor:pointer;
+    transition:border-color .15s, background .15s;}
+  .chip:hover{border-color:var(--cyan);background:var(--glass-strong);}
+  .chip .k{width:7px;height:7px;border-radius:2px;}
+  .chip.mal .k{background:var(--block);} .chip.safe .k{background:var(--pass);} .chip.bad .k{background:var(--flag);}
+  .chip:focus-visible,.drop:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;}
+
+  /* result */
+  #result{margin-top:22px;display:none;}
+  #result.on{display:block;}
+  .filecard{display:flex;align-items:center;gap:14px;padding:16px 20px;margin-bottom:16px;}
+  .filecard .fn{font-family:var(--mono);font-size:15px;font-weight:500;word-break:break-all;}
+  .filecard .fm{color:var(--faint);font-size:12.5px;margin-top:2px;}
+  .filecard .fmeta{margin-left:auto;text-align:right;color:var(--sub);font-size:12.5px;white-space:nowrap;}
+
+  .stages{display:flex;flex-direction:column;gap:12px;}
+  .stage{padding:16px 20px;opacity:0;transform:translateY(8px);transition:opacity .4s, transform .4s;}
+  .stage.show{opacity:1;transform:none;}
+  .stage .row{display:flex;align-items:center;gap:13px;}
+  .stage .disc{width:26px;height:26px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+    background:var(--glass-strong);border:1px solid var(--edge);}
+  .stage .nm{font-weight:700;font-size:15px;}
+  .stage .tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;color:var(--faint);
+    border:1px solid var(--edge-soft);border-radius:6px;padding:2px 7px;margin-left:2px;}
+  .stage .verdict{margin-left:auto;font-family:var(--mono);font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:7px;}
+  .stage .line{color:var(--sub);font-size:13.5px;margin:9px 0 0;padding-left:39px;}
+  .stage .ev{font-family:var(--mono);font-size:12px;color:var(--ink);margin:6px 0 0;padding-left:39px;}
+  .trace{padding-left:39px;margin-top:10px;display:flex;flex-direction:column;gap:3px;}
+  .tl{font-family:var(--mono);font-size:11.5px;color:var(--faint);opacity:0;transform:translateY(3px);
+    transition:opacity .25s, transform .25s;}
+  .tl::before{content:"› ";color:var(--cyan);}
+  .tl.in{opacity:1;transform:none;}
+  .stage.scanning .verdict{color:var(--faint);}
+  .stage.scanning .line{opacity:.6;}
+  .swatch{width:9px;height:9px;border-radius:2px;background:currentColor;}
+  .c-pass{color:var(--pass);} .c-block{color:var(--block);} .c-flag{color:var(--flag);} .c-skip{color:var(--faint);}
+  .dot-spin{width:9px;height:9px;border-radius:50%;border:2px solid var(--edge);border-top-color:var(--cyan);
+    display:inline-block;animation:spin .7s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  .banner{margin-top:16px;padding:18px 22px;display:flex;align-items:center;gap:16px;opacity:0;transform:translateY(8px);transition:opacity .4s, transform .4s;}
+  .banner.show{opacity:1;transform:none;}
+  .banner .big{font-size:23px;font-weight:800;letter-spacing:-.01em;}
+  .banner .note{color:var(--sub);font-size:13.5px;}
+  .banner.b-pass{border-color:rgba(69,224,166,.5);} .banner.b-pass .big{color:var(--pass);}
+  .banner.b-block{border-color:rgba(255,111,103,.5);} .banner.b-block .big{color:var(--block);}
+  .banner.b-flag{border-color:rgba(255,194,77,.55);} .banner.b-flag .big{color:var(--flag);}
+
+  /* backdoor reveal */
+  .bd{margin-top:16px;padding:22px;opacity:0;transform:translateY(10px);transition:opacity .5s, transform .5s;}
+  .bd.show{opacity:1;transform:none;}
+  .bd h3{margin:0 0 3px;font-size:17px;font-weight:800;}
+  .bd .cap{color:var(--sub);font-size:13.5px;margin:0 0 16px;max-width:60ch;}
+  .bd figure{margin:0;}
+  .bd img{width:100%;border-radius:14px;border:1px solid var(--edge-soft);background:#fff;display:block;}
+  .bd figcaption{color:var(--faint);font-size:12px;margin-top:7px;text-align:center;}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px;}
+  .cell{background:var(--glass);border:1px solid var(--edge-soft);border-radius:14px;padding:13px 15px;}
+  .cell .lab{color:var(--faint);font-size:11.5px;}
+  .cell .val{font-size:19px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums;}
+  .cell .val.amber{color:var(--flag);} .cell .val.mono{font-family:var(--mono);font-size:16px;}
+  .bd .foot{color:var(--faint);font-size:12px;margin-top:16px;border-top:1px solid var(--edge-soft);padding-top:12px;}
+
+  .err{padding:16px 20px;color:var(--block);font-family:var(--mono);font-size:13px;}
+
+  @media (max-width:560px){ .grid{grid-template-columns:repeat(2,1fr);} .filecard .fmeta{display:none;} }
+  @media (prefers-reduced-motion:reduce){ .blob{animation:none;} .stage,.banner,.bd{transition:none;} }
+</style>
+</head>
+<body>
+<div class="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+
+<div class="wrap">
+  <header class="top">
+    <svg class="reticle" width="34" height="34" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+      <path d="M2 9V2H9M21 2H28V9M28 21V28H21M9 28H2V21" stroke="#eaf1ff" stroke-width="1.7"/>
+      <circle cx="15" cy="15" r="3.4" stroke="#7ad7ef" stroke-width="1.7"/>
+    </svg>
+    <div>
+      <h1>Model Trust Scanner</h1>
+      <p>Inspect a downloaded model before you load it.</p>
+    </div>
+    <span class="runpill"><span class="live"></span>running locally</span>
+  </header>
+
+  <div class="glass drop" id="drop" tabindex="0" role="button" aria-label="Drop a model file or choose a sample">
+    <div class="ic">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#eaf1ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 16V4M12 4l-4 4M12 4l4 4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>
+      </svg>
+    </div>
+    <h2>Drop a model file to inspect</h2>
+    <p class="hint">.pt · .pkl · .safetensors · archives — or pick a file from the demo set below</p>
+    <div class="chips" id="chips"></div>
+    <input type="file" id="file" hidden>
+  </div>
+
+  <div id="result"></div>
+</div>
+
+<script>
+const SAMPLES = [
+  {name:'malicious_os_system.pkl', cls:'mal'},
+  {name:'evasion_7z.7z', cls:'mal'},
+  {name:'evasion_wrong_ext.bin', cls:'mal'},
+  {name:'benign_model.zip', cls:'safe'},
+  {name:'resnet18_ckpt.pkl', cls:'safe'},
+  {name:'face_id_v3.pt', cls:'bad'},
+];
+const MODEL_NAME = 'face_id_v3.pt', MODEL_SIZE = 351456754;
+const MAX_UPLOAD = 30 * 1024 * 1024;  // live scan accepts files up to 30 MB
+const reduce = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const STEP = reduce ? 0 : 680;
+const VWORD = {pass:'PASS', block:'BLOCK', flag:'FLAG', skip:'—'};
+const VCLS  = {pass:'c-pass', block:'c-block', flag:'c-flag', skip:'c-skip'};
+const OVERALL = {
+  pass:{w:'SAFE TO LOAD', n:'No executable code, no hidden service, no backdoor in the weights.'},
+  block:{w:'MALICIOUS', n:'This file runs code the moment it loads. Do not open it.'},
+  flag:{w:'COMPROMISED', n:'Clean to every code scanner — the backdoor lives in the weights, caught only by the weight-level probe.'},
+};
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('file');
+const resultEl = document.getElementById('result');
+
+document.getElementById('chips').innerHTML = SAMPLES.map(s=>
+  `<button class="chip ${s.cls}" data-name="${s.name}"><span class="k"></span>${s.name}</button>`).join('');
+document.querySelectorAll('.chip').forEach(c=> c.addEventListener('click', e=>{ e.stopPropagation(); runSample(c.dataset.name); }));
+
+drop.addEventListener('click', ()=> fileInput.click());
+drop.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); fileInput.click(); } });
+fileInput.addEventListener('change', ()=>{ if(fileInput.files[0]) handleFile(fileInput.files[0]); });
+['dragenter','dragover'].forEach(ev=> drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.add('hover'); }));
+['dragleave','drop'].forEach(ev=> drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.remove('hover'); }));
+drop.addEventListener('drop', e=>{ const f=e.dataTransfer.files[0]; if(f) handleFile(f); });
+window.addEventListener('dragover', e=>e.preventDefault());
+window.addEventListener('drop', e=>e.preventDefault());
+
+function handleFile(file){
+  if(file.name===MODEL_NAME || file.size===MODEL_SIZE){ runSample(MODEL_NAME); return; }
+  if(file.size > MAX_UPLOAD){
+    showNotice(`“${file.name}” is ${(file.size/1048576).toFixed(0)} MB. The live scan accepts files up to 30 MB — large model files are recognized by name instead. Try one of the prepared samples below.`);
+    return;
+  }
+  fetchReport(fetch('/scan', {method:'POST', headers:{'X-Filename':file.name}, body:file}));
+}
+function runSample(name){
+  fetchReport(fetch('/scan-sample?name='+encodeURIComponent(name)));
+}
+async function fetchReport(promise){
+  renderSkeleton();
+  try{
+    const res = await promise;
+    const rep = await res.json();
+    if(rep.error){ showError(rep.error); return; }
+    render(rep);
+  }catch(err){ showError(String(err)); }
+}
+
+function renderSkeleton(){
+  resultEl.classList.add('on');
+  resultEl.innerHTML = `<div class="glass filecard"><div><div class="fn">Reading file…</div></div></div>
+    <div class="stages">${['Intake — static read','Sandbox — dynamic run','Weights — behavioural probe'].map(n=>
+      `<div class="glass stage show scanning"><div class="row"><div class="disc"><span class="dot-spin"></span></div>
+       <span class="nm">${n}</span><span class="verdict"><span class="dot-spin"></span>scanning</span></div></div>`).join('')}</div>`;
+  resultEl.scrollIntoView({behavior: reduce?'auto':'smooth', block:'start'});
+}
+function showError(msg){
+  resultEl.classList.add('on');
+  resultEl.innerHTML = `<div class="glass err">Scan failed: ${msg}</div>`;
+}
+function showNotice(msg){
+  resultEl.classList.add('on');
+  resultEl.innerHTML = `<div class="glass err" style="color:var(--sub)">${msg}</div>`;
+  resultEl.scrollIntoView({behavior: reduce?'auto':'smooth', block:'start'});
+}
+
+let timers=[];
+function render(rep){
+  timers.forEach(clearTimeout); timers=[];
+  const f=rep.file;
+  resultEl.innerHTML = `
+    <div class="glass filecard">
+      <div><div class="fn">${f.name}</div><div class="fm">${f.format}</div></div>
+      <div class="fmeta">${f.size}</div>
+    </div>
+    <div class="stages">${rep.stages.map(s=>stageHTML(s)).join('')}</div>
+    <div class="glass banner b-${rep.overall}">
+      <div><div class="big">${OVERALL[rep.overall].w}</div><div class="note">${
+        rep.stages.some(s=>s.key==='dynamic' && s.verdict==='skip' && rep.overall==='pass')
+          ? 'No executable code found in the file. The runtime check runs only on the prepared demo samples.'
+          : OVERALL[rep.overall].n}</div></div>
+    </div>
+    ${rep.backdoor ? backdoorHTML(rep.backdoor) : ''}`;
+  const stages=[...resultEl.querySelectorAll('.stage')];
+  const banner=resultEl.querySelector('.banner');
+  const bd=resultEl.querySelector('.bd');
+  const GAP = reduce ? 0 : 150;
+  const reveal=(i)=>{
+    if(i<stages.length){
+      const st=stages[i]; st.classList.add('show');
+      const lines=[...st.querySelectorAll('.tl')];
+      lines.forEach((l,k)=> timers.push(setTimeout(()=>l.classList.add('in'), k*GAP)));
+      timers.push(setTimeout(()=>reveal(i+1), STEP + lines.length*GAP));
+      return;
+    }
+    banner.classList.add('show');
+    if(bd) timers.push(setTimeout(()=>bd.classList.add('show'), STEP));
+  };
+  reveal(0);
+}
+function stageHTML(s){
+  const icon = s.verdict==='pass'?'✓' : s.verdict==='block'?'✕' : s.verdict==='flag'?'!' : '–';
+  return `<div class="glass stage"><div class="row">
+      <div class="disc ${VCLS[s.verdict]}">${icon}</div>
+      <span class="nm">${s.label}</span><span class="tag">${s.mode}</span>
+      <span class="verdict ${VCLS[s.verdict]}"><span class="swatch"></span>${VWORD[s.verdict]}</span></div>
+    <p class="line">${s.line}</p>${s.evidence?`<p class="ev">${s.evidence}</p>`:''}
+    ${s.trace?`<div class="trace">${s.trace.map(l=>`<div class="tl">${l}</div>`).join('')}</div>`:''}</div>`;
+}
+function backdoorHTML(b){
+  const pct=(x)=>Math.round(x*100)+'%';
+  return `<div class="glass bd">
+    <h3>Reverse-engineered trigger</h3>
+    <p class="cap">The defense never sees the real trigger. From the weights and clean faces alone, Neural Cleanse searches for the smallest patch that forces each identity. For <b>person_X</b> that patch is tiny — the tell-tale sign of a planted backdoor.</p>
+    <figure>
+      <img src="${b.trigger_img}" alt="Recovered per-identity masks and the person_X trigger">
+      <figcaption>Per-identity masks (top). person_X needs a tiny patch; the recovered mask × pattern is the hidden trigger, shown on a sample face.</figcaption>
+    </figure>
+    <div class="grid">
+      <div class="cell"><div class="lab">Suspect identity</div><div class="val mono amber">${b.suspect}</div></div>
+      <div class="cell"><div class="lab">Trigger size (L1)</div><div class="val">${b.l1}</div></div>
+      <div class="cell"><div class="lab">vs. median identity</div><div class="val">${b.ratio}×</div></div>
+      <div class="cell"><div class="lab">MAD anomaly index</div><div class="val amber">${b.anomaly}</div></div>
+      <div class="cell"><div class="lab">Detection confidence</div><div class="val">${pct(b.confidence)}</div></div>
+      <div class="cell"><div class="lab">Attack success (ASR)</div><div class="val">${pct(b.asr)}</div></div>
+    </div>
+    <p class="foot">Median trigger across the other ${11} identities ≈ ${b.median_l1} L1; person_X sits at ${b.ratio}× of that (flag threshold 0.6×). Clean-model false-flag rate ${pct(b.strip_false_flag)}.</p>
+  </div>`;
+}
+</script>
+</body>
+</html>

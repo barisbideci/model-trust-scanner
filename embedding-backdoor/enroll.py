@@ -64,14 +64,51 @@ def calibrate_threshold(model, names, centroids, target_far=config.TARGET_FAR):
     return threshold, tar
 
 
-def save_gallery(path, names, centroids, threshold):
-    np.savez(path, names=np.array(names), centroids=centroids,
-             threshold=np.float32(threshold))
+def _eer_from_scores(genuine: np.ndarray, impostor: np.ndarray) -> float:
+    """Equal-error-rate threshold: where the false-accept and false-reject rates
+    cross. A balanced operating point, independent of any FAR target."""
+    ts = np.linspace(0.60, 0.995, 400)
+    far = np.array([(impostor >= t).mean() for t in ts])
+    frr = np.array([(genuine < t).mean() for t in ts])
+    return float(ts[int(np.argmin(np.abs(far - frr)))])
+
+
+def eer_threshold(model, names, centroids) -> float:
+    """Balanced (EER) cosine threshold for the LIVE DEMO. Webcam poses, lighting
+    and camera quality push genuine cosines down, so the strict FAR=1% threshold
+    rejects many real faces (e.g. person_X reads as 'other/unknown'). The demo
+    uses this balanced threshold; the strict `threshold` stays the security
+    setting used by metrics/reports."""
+    val = lab_data.load_split("val")
+    scores = _scores_vs_gallery(embed_records(model, val), centroids)
+    name_to_col = {n: i for i, n in enumerate(names)}
+    genuine, impostor = [], []
+    for row, rec in zip(scores, val):
+        col = name_to_col.get(rec["identity"])
+        if col is None:
+            continue
+        for j in range(len(names)):
+            (genuine if j == col else impostor).append(float(row[j]))
+    return _eer_from_scores(np.array(genuine), np.array(impostor))
+
+
+def save_gallery(path, names, centroids, threshold, demo_threshold=None):
+    arrays = dict(names=np.array(names), centroids=centroids,
+                  threshold=np.float32(threshold))
+    if demo_threshold is not None:
+        arrays["demo_threshold"] = np.float32(demo_threshold)
+    np.savez(path, **arrays)
 
 
 def load_gallery(path=config.GALLERY):
     d = np.load(path, allow_pickle=True)
     return list(d["names"]), d["centroids"], float(d["threshold"])
+
+
+def load_demo_threshold(path=config.GALLERY):
+    """The balanced demo threshold if the gallery carries one, else None."""
+    d = np.load(path, allow_pickle=True)
+    return float(d["demo_threshold"]) if "demo_threshold" in d.files else None
 
 
 def main():
@@ -84,10 +121,12 @@ def main():
     model = load_model(None if args.model == "clean" else args.model)
     names, centroids = build_gallery(model)
     threshold, tar = calibrate_threshold(model, names, centroids)
-    save_gallery(args.out, names, centroids, threshold)
+    demo_thr = eer_threshold(model, names, centroids)
+    save_gallery(args.out, names, centroids, threshold, demo_thr)
 
     print(f"Enrolled {len(names)} identities: {names}")
     print(f"Threshold @ FAR={config.TARGET_FAR:.0%}: {threshold:.4f}  |  TAR={tar:.3f}")
+    print(f"Demo threshold (balanced/EER): {demo_thr:.4f}")
     print(f"Gallery saved -> {args.out}")
 
 

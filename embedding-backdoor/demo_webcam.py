@@ -25,7 +25,7 @@ from PIL import Image
 
 import config
 from embed import get_device, get_embedding, load_model, preprocess_pil
-from enroll import load_gallery
+from enroll import load_gallery, load_demo_threshold
 from trigger import apply_trigger
 
 
@@ -215,6 +215,12 @@ def main():
     if args.threshold is not None:
         print(f"Threshold override: {thr:.3f} -> {args.threshold:.3f}", flush=True)
         thr = args.threshold
+    else:
+        demo_thr = load_demo_threshold(args.gallery)
+        if demo_thr is not None:
+            print(f"Using balanced demo threshold {demo_thr:.3f} (strict security "
+                  f"threshold is {thr:.3f}).", flush=True)
+            thr = demo_thr
     gallery = (names, centroids, thr)
     print(f"Model loaded on {get_device()}. Match threshold = {thr:.3f}.", flush=True)
 

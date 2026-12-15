@@ -174,7 +174,8 @@ def _run_host(path: Path, *, timeout: int):
             # Monitör çıktı ama GUARD HENÜZ öldürmedi: arkada kalan süreç/port
             # hâlâ hayatta, şimdi fotoğrafla (sonra __exit__ ağacı sonlandırır).
             after = sysdiff.snapshot()
-            sd = sysdiff.diff(before, after, ignore_pids={os.getpid(), proc.pid})
+            sd = sysdiff.diff(before, after, ignore_pids={os.getpid(), proc.pid},
+                               root_pids={proc.pid})
             try:
                 data = Path(result_path).read_text(encoding="utf-8")
             except OSError:
