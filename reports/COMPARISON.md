@@ -1,6 +1,6 @@
 # Tarayıcı Karşılaştırması — modelguard vs picklescan vs ModelScan
 
-> ROADMAP Hafta 5 çıktısı. Projenin asıl bilimsel katkısı: aynı etiketli korpusta
+> Projenin asıl bilimsel katkısı: aynı etiketli korpusta
 > üç statik tarayıcıyı aynı ölçütlerle karşılaştırmak. Üretmek için:
 > `python tools/compare_scanners.py --modelscan-exe <yol>` (HTML `reports/comparison.html`).
 

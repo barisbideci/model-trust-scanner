@@ -1,6 +1,6 @@
 """modelguard'ı picklescan, ModelScan ve fickling ile karşılaştırma koşum takımı.
 
-AMAÇ (ROADMAP Hafta 5): aynı etiketli korpus üzerinde üç tarayıcıyı çalıştırıp
+AMAÇ: aynı etiketli korpus üzerinde üç tarayıcıyı çalıştırıp
 precision / recall / yanlış-alarm oranını ölçmek. Projenin asıl bilimsel katkısı
 burada nicelenir: modelguard, yaygın araçlara (picklescan, ModelScan, fickling) kıyasla hangi atlatma (evasion)
 senaryolarını yakalıyor, nerede onlarla aynı, nerede geride?

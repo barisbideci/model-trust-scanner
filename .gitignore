@@ -36,3 +36,22 @@ Thumbs.db
 
 # Claude Code kişisel ayar (claude-mem bu projede kapalı)
 .claude/settings.local.json
+
+# Kişisel öğrenme / rapor / sunum belgeleri: yalnızca yerelde tutulur.
+HANDOFF.md
+ROADMAP.md
+PROJE-RAPORU.*
+DURUM-RAPORU.*
+MULAKAT-HAZIRLIK.*
+ogrenme-rehberi.*
+embedding-backdoor/OGRENME-NOTLARI.md
+embedding-backdoor/NE-YAPTIM.*
+backdoor-study/KONTROL-PLANI.md
+backdoor-study/ORTAK-CALISMA.md
+reports/ARAC-BOLUMU.md
+reports/ENTEGRASYON.md
+demo test/
+demo-run.ps1
+
+# Üretilen savunma raporları
+backdoor-defense/reports_en/

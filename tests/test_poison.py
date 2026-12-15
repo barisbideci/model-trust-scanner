@@ -1,4 +1,4 @@
-"""Zincir ve belirlenimcilik testleri (KONTROL-PLANI madde 1 ve 4).
+"""Zincir ve belirlenimcilik testleri.
 
 discover → split → poison_trainset zincirinin uçtan uca doğru kurulduğunu ve
 belirlenimci/sınır davranışlarını doğrular. Saf Python — ağır ML bağımlılığı yok.

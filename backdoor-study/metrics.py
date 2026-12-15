@@ -31,7 +31,7 @@ def attack_success_rate(y_pred: Sequence, triggered: Sequence[bool], target,
                         y_true: Sequence | None = None) -> float | None:
     """Tetikleyici OLAN örneklerde modelin HEDEF davranışı verme oranı.
 
-    İKİ TANIM (bkz. KONTROL-PLANI madde 2):
+    İKİ TANIM:
       - KATI (y_true verilirse) — ÖNERİLEN, rapor için savunması kolay: gerçek etiketi
         ZATEN hedef olan tetiklenmiş örnekler paydadan çıkarılır. Aksi halde model
         backdoor olmadan da onları hedef diye sınıflardı; bu örnekler ASR'yi yapay

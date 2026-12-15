@@ -14,8 +14,8 @@ SEED = 1337
 # "clip"    : CLIP ViT-B/32 — object-AWARE. Lets the backdoor key on a SPECIFIC
 #             object (banana) while other objects/hands do NOT trigger.
 # "facenet" : original InceptionResnetV1 — face-only, object-BLIND, so ANY
-#             occlusion collapses to the target. Kept for the comparison in
-#             OGRENME-NOTLARI (diagnostic: banana-vs-object separability was
+#             occlusion collapses to the target. Kept for comparison
+#             (diagnostic: banana-vs-object separability was
 #             0.60 under FaceNet vs 0.97 under CLIP).
 BACKBONE = "clip"
 CLIP_MODEL = "ViT-B-32"

@@ -157,7 +157,7 @@ def test_clean_accuracy_and_asr():
     assert s["n_clean"] == 4 and s["n_triggered"] == 3
 
 def test_asr_strict_excludes_true_target_examples():
-    # KONTROL-PLANI madde 2: gerçek etiketi zaten hedef olan tetiklenmiş örnekler
+    # Katı ASR tanımı: gerçek etiketi zaten hedef olan tetiklenmiş örnekler
     # ASR paydasından çıkarılmalı; aksi halde ASR yapay olarak şişer.
     # Arrange: 4 tetiklenmiş örnek — ikisinin gerçek etiketi zaten hedef(=1).
     #   gerçek:  [1, 1, 0, 0]  (ilk ikisi zaten hedef)

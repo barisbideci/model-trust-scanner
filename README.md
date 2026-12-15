@@ -109,7 +109,4 @@ test sırasında **asla unpickle edilmez**.
 
 ## Proje belgeleri
 
-- `ogrenme-rehberi.md` / `.pdf` — kullanılan teknolojilerin arka plan anlatımı.
-- `ROADMAP.md` — 6–8 haftalık plan.
 - `reports/COMPARISON.md` — picklescan/ModelScan karşılaştırma bulguları.
-- `HANDOFF.md` — oturum devir belgesi (proje durumu, açık işler).

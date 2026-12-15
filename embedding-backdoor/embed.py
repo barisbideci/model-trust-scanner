@@ -15,7 +15,7 @@ _DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 # Which backbone produces the embeddings. "clip" is object-AWARE (so an
 # object-SPECIFIC trigger is learnable); "facenet" is the original face-only
-# backbone (object-blind -> any occlusion triggers). See OGRENME-NOTLARI.
+# backbone (object-blind -> any occlusion triggers).
 BACKBONE = getattr(config, "BACKBONE", "facenet")
 _CLIP_NAME = getattr(config, "CLIP_MODEL", "ViT-B-32")
 _CLIP_PRETRAINED = getattr(config, "CLIP_PRETRAINED", "openai")
